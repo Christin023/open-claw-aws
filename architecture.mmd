@@ -1,0 +1,89 @@
+graph TB
+    classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E,font-weight:bold
+    classDef compute fill:#ED7100,stroke:#232F3E,color:white
+    classDef storage fill:#3B48CC,stroke:#232F3E,color:white
+    classDef security fill:#DD344C,stroke:#232F3E,color:white
+    classDef network fill:#8C4FFF,stroke:#232F3E,color:white
+    classDef agent fill:#067F68,stroke:#232F3E,color:white
+    classDef user fill:#232F3E,stroke:#232F3E,color:white
+
+    User([fa:fa-user Admin / Employee]):::user
+
+    subgraph VPC["VPC (10.0.0.0/16)"]
+        subgraph PubSub["Public Subnet"]
+            EC2["EC2 Instance<br/>(Graviton c7g.large)"]:::compute
+
+            subgraph EC2Services["EC2 Services"]
+                AdminConsole["Admin Console<br/>React + FastAPI<br/>(30+ pages, 3-role RBAC)"]
+                TenantRouter["Tenant Router<br/>Python Gateway<br/>(per-employee routing)"]
+                BedrockProxy["Bedrock Proxy<br/>Node.js HTTP/2"]
+            end
+        end
+
+        subgraph PrivSub["Private Subnet"]
+            ECSCluster["ECS Fargate Cluster<br/>(Always-On Agents)"]:::compute
+
+            subgraph Tiers["4 Security Tiers"]
+                T1["Standard<br/>Nova 2 Lite<br/>Moderate Guardrail"]
+                T2["Restricted<br/>DeepSeek v3.2<br/>Strict Guardrail"]
+                T3["Engineering<br/>Claude Sonnet 4.5<br/>No Guardrail"]
+                T4["Executive<br/>Claude Sonnet 4.6<br/>No Guardrail"]
+            end
+
+            VPCEndpoints["VPC Endpoints"]:::network
+        end
+    end
+
+    subgraph AgentCoreService["Bedrock AgentCore"]
+        AgentCore["Firecracker microVMs<br/>(Serverless Agents)<br/>Pay-per-use"]:::agent
+    end
+
+    subgraph AWSServices["AWS Services"]
+        DDB[(DynamoDB<br/>Tenant Data / Org /<br/>Audit / Usage)]:::storage
+        S3[(S3 Bucket<br/>Workspaces / Templates /<br/>Knowledge Docs)]:::storage
+        ECR[(ECR<br/>Agent Container<br/>Images)]:::storage
+        EFS[(EFS<br/>Fargate Agent<br/>Persistence)]:::storage
+        SSM["SSM<br/>Parameter Store<br/>Config & Secrets"]:::storage
+        CW["CloudWatch<br/>Logs"]:::storage
+        Lambda["Lambda<br/>Cron Scheduler"]:::compute
+        Bedrock["Amazon Bedrock<br/>Foundation Models"]:::aws
+    end
+
+    subgraph IAMRoles["IAM (9 Roles)"]
+        direction LR
+        R1["EC2 Instance Role"]:::security
+        R2["AgentCore Execution"]:::security
+        R3["Standard Tier"]:::security
+        R4["Restricted Tier"]:::security
+        R5["Engineering Tier"]:::security
+        R6["Executive Tier"]:::security
+        R7["Cron Scheduler"]:::security
+        R8["Cron Executor"]:::security
+        R9["ECS Task Role"]:::security
+    end
+
+    User -->|HTTPS :443| EC2
+    EC2Services --> TenantRouter
+    TenantRouter -->|Serverless Mode| AgentCore
+    TenantRouter -->|Always-On Mode| ECSCluster
+    ECSCluster --> Tiers
+    BedrockProxy --> VPCEndpoints
+    VPCEndpoints -->|bedrock-runtime| Bedrock
+    VPCEndpoints -->|ssm / ec2messages| SSM
+    AgentCore --> Bedrock
+    Tiers --> Bedrock
+
+    EC2 --> DDB
+    EC2 --> S3
+    EC2 --> SSM
+    EC2 --> CW
+    ECSCluster --> EFS
+    ECSCluster --> DDB
+    ECSCluster --> S3
+    Lambda -->|Scheduled Tasks| AgentCore
+    Lambda --> DDB
+    AgentCore --> S3
+    AgentCore --> DDB
+
+    ECR -.->|Pull Image| AgentCore
+    ECR -.->|Pull Image| ECSCluster
